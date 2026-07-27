@@ -664,6 +664,23 @@ void QDesignerPluginManager::registerPlugin(const QString &plugin)
         return;
 
     QPluginLoader loader(plugin);
+
+    // QLibrary/QPluginLoader only refuse to mix debug and release plugins on
+    // Windows; on Unix, a mismatched plugin is loaded anyway (see
+    // PluginMustMatchQtDebug in qlibrary.cpp), pulling a whole second copy of
+    // Qt (e.g. QtCore_debug) into the process. findPlugins() does not filter
+    // by build type, so a build that installs both debug and release
+    // designer plugins into the same directory needs this check. metaData()
+    // is cheap: it reads the plugin's metadata section without loading it.
+    const bool isDebugPlugin = loader.metaData().value("debug"_L1).toBool();
+    if (isDebugPlugin != QLibraryInfo::isDebugBuild()) {
+        m_d->m_failedPlugins.insert(plugin,
+            tr("The plugin was ignored because it is a %1 build, whereas Qt Designer is a %2 build.")
+                .arg(isDebugPlugin ? tr("debug") : tr("release"),
+                     QLibraryInfo::isDebugBuild() ? tr("debug") : tr("release")));
+        return;
+    }
+
     if (loader.isLoaded() || loader.load()) {
         m_d->m_registeredPlugins += plugin;
         const auto fit = m_d->m_failedPlugins.find(plugin);
